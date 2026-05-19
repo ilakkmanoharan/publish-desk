@@ -458,6 +458,16 @@ export async function createMagazine(
   return ref.id;
 }
 
+export async function updateMagazineName(
+  magazineId: string,
+  name: string
+): Promise<void> {
+  await updateDoc(doc(db(), COLLECTIONS.magazines, magazineId), {
+    name: name.trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function createContent(
   userId: string,
   data: {
