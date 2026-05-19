@@ -46,6 +46,8 @@ export type Magazine = {
   notes?: string;
   categorySlugs?: string[];
   tagNames?: string[];
+  /** undefined/"public" = visible on public hub; "private" = only visible to the author. */
+  visibility?: "public" | "private";
   createdAt: { toDate: () => Date };
   updatedAt: { toDate: () => Date };
 };

@@ -58,25 +58,29 @@ export async function getAllMagazines(categorySlug?: string, tagName?: string) {
   const snap = await getDocs(q);
   const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Array<{
     id: string;
+    visibility?: "public" | "private";
     updatedAt?: { toMillis?: () => number };
   }>;
+  const publicList = list.filter((m) => m.visibility !== "private");
   if (constraints.length > 0) {
-    list.sort(
+    publicList.sort(
       (a, b) =>
         (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0)
     );
   }
-  return list;
+  return publicList;
 }
 
 export async function getMagazineByUserIdAndSlug(
   userId: string,
-  slug: string
+  slug: string,
+  viewerId?: string | null
 ): Promise<{
   id: string;
   name: string;
   description?: string;
   categorySlugs?: string[];
+  visibility?: "public" | "private";
 } | null> {
   const q = query(
     collection(db(), COLLECTIONS.magazines),
@@ -86,11 +90,15 @@ export async function getMagazineByUserIdAndSlug(
   const snap = await getDocs(q);
   if (snap.empty) return null;
   const data = snap.docs[0].data();
+  const visibility =
+    data?.visibility === "private" ? "private" : "public";
+  if (visibility === "private" && viewerId !== userId) return null;
   return {
     id: snap.docs[0].id,
     name: (data?.name as string) ?? "",
     description: data?.description as string | undefined,
     categorySlugs: data?.categorySlugs as string[] | undefined,
+    visibility,
   };
 }
 
@@ -193,6 +201,7 @@ export async function getMagazineById(
   userId?: string;
   categorySlugs?: string[];
   tagNames?: string[];
+  visibility?: "public" | "private";
 } | null> {
   const ref = doc(db(), COLLECTIONS.magazines, magazineId);
   const snap = await getDoc(ref);
@@ -206,6 +215,7 @@ export async function getMagazineById(
     userId: data?.userId as string | undefined,
     categorySlugs: data?.categorySlugs as string[] | undefined,
     tagNames: data?.tagNames as string[] | undefined,
+    visibility: data?.visibility === "private" ? "private" : "public",
   };
 }
 
@@ -358,7 +368,7 @@ export async function getUserMagazines(userId: string) {
     where("userId", "==", userId)
   );
   const snap = await getDocs(q);
-  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as { id: string; name: string; slug: string }[];
+  const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as { id: string; name: string; slug: string; visibility?: "public" | "private" }[];
   list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   return list;
 }
@@ -450,6 +460,7 @@ export async function createMagazine(
   const ref = await addDoc(collection(db(), COLLECTIONS.magazines), {
     userId,
     ...data,
+    visibility: "public",
     categorySlugs: [],
     tagNames: [],
     createdAt: serverTimestamp(),
@@ -466,6 +477,36 @@ export async function updateMagazineName(
     name: name.trim(),
     updatedAt: serverTimestamp(),
   });
+}
+
+export async function updateMagazineVisibility(
+  magazineId: string,
+  visibility: "public" | "private"
+): Promise<void> {
+  await updateDoc(doc(db(), COLLECTIONS.magazines, magazineId), {
+    visibility,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteMagazineWithPublications(
+  userId: string,
+  magazineId: string
+): Promise<void> {
+  const fs = db();
+  const publicationsSnap = await getDocs(
+    query(
+      collection(fs, COLLECTIONS.publications),
+      where("userId", "==", userId),
+      where("magazineId", "==", magazineId)
+    )
+  );
+  const batch = writeBatch(fs);
+  publicationsSnap.docs.forEach((publication) => {
+    batch.delete(doc(fs, COLLECTIONS.publications, publication.id));
+  });
+  batch.delete(doc(fs, COLLECTIONS.magazines, magazineId));
+  await batch.commit();
 }
 
 export async function createContent(

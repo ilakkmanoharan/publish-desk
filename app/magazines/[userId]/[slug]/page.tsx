@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useAuth } from "@/contexts/auth-context";
 import {
   getMagazineByUserIdAndSlug,
   getPublishedPublicationsForMagazine,
@@ -27,6 +28,7 @@ function MagazinePageInner() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user, loading: authLoading } = useAuth();
   const userId = params.userId as string;
   const slug = params.slug as string;
   const view = searchParams.get("view") === "list" ? "list" : "magazine2";
@@ -49,8 +51,9 @@ function MagazinePageInner() {
   }
 
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
-    getMagazineByUserIdAndSlug(userId, slug).then(async (m) => {
+    getMagazineByUserIdAndSlug(userId, slug, user?.uid).then(async (m) => {
       if (!m || cancelled) {
         setMagazine(null);
         setLoading(false);
@@ -116,7 +119,7 @@ function MagazinePageInner() {
     return () => {
       cancelled = true;
     };
-  }, [userId, slug]);
+  }, [authLoading, user?.uid, userId, slug]);
 
   if (loading) return <div className="min-h-screen bg-background p-8">Loading...</div>;
   if (!magazine) return <div className="min-h-screen bg-background p-8">Magazine not found.</div>;

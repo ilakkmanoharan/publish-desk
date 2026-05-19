@@ -44,10 +44,11 @@ function ArticlePageInner() {
   const [displayTitleOverride, setDisplayTitleOverride] = useState<string | null>(null);
   const [publishedAt, setPublishedAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   useEffect(() => {
-    getMagazineByUserIdAndSlug(userId, slug).then(async (m) => {
+    if (authLoading) return;
+    getMagazineByUserIdAndSlug(userId, slug, user?.uid).then(async (m) => {
       if (!m) {
         setLoading(false);
         return;
@@ -65,7 +66,7 @@ function ArticlePageInner() {
       setPublishedAt(toDate(result.publication.publishedAt));
       setLoading(false);
     });
-  }, [userId, slug, contentSlug]);
+  }, [authLoading, user?.uid, userId, slug, contentSlug]);
 
   const paywalled = useMemo(() => {
     if (!content?.premiumOnly) return false;

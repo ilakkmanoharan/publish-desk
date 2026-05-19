@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
-import { getUserMagazines, updateMagazineName } from "@/lib/firestore/collections";
+import {
+  deleteMagazineWithPublications,
+  getUserMagazines,
+  updateMagazineName,
+  updateMagazineVisibility,
+} from "@/lib/firestore/collections";
 import { MagazineForm } from "./magazine-form";
 
 type MagazineListItem = {
@@ -11,6 +16,7 @@ type MagazineListItem = {
   name: string;
   slug: string;
   description?: string;
+  visibility?: "public" | "private";
 };
 
 export default function MagazinesPage() {
@@ -19,6 +25,8 @@ export default function MagazinesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [visibilityId, setVisibilityId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,6 +78,47 @@ export default function MagazinesPage() {
     }
   }
 
+  async function toggleMagazineVisibility(magazine: MagazineListItem) {
+    const nextVisibility = magazine.visibility === "private" ? "public" : "private";
+    setVisibilityId(magazine.id);
+    setError(null);
+    try {
+      await updateMagazineVisibility(magazine.id, nextVisibility);
+      setMagazines((current) =>
+        current.map((item) =>
+          item.id === magazine.id ? { ...item, visibility: nextVisibility } : item
+        )
+      );
+    } catch (err) {
+      console.error("Failed to update magazine visibility:", err);
+      setError("Failed to update magazine visibility. Please try again.");
+    } finally {
+      setVisibilityId(null);
+    }
+  }
+
+  async function deleteMagazine(magazine: MagazineListItem) {
+    if (!user?.uid) return;
+    const confirmed = window.confirm(
+      `Delete "${magazine.name}"? This removes the magazine and its article assignments. The original content remains in your content library.`
+    );
+    if (!confirmed) return;
+    setDeletingId(magazine.id);
+    setError(null);
+    try {
+      await deleteMagazineWithPublications(user.uid, magazine.id);
+      setMagazines((current) =>
+        current.filter((item) => item.id !== magazine.id)
+      );
+      if (editingId === magazine.id) cancelEditing();
+    } catch (err) {
+      console.error("Failed to delete magazine:", err);
+      setError("Failed to delete magazine. Please try again.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div className="max-w-2xl">
       <h1 className="text-2xl font-bold text-foreground tracking-tight mb-2">Magazines</h1>
@@ -87,6 +136,9 @@ export default function MagazinesPage() {
             {magazines.map((m) => {
               const isEditing = editingId === m.id;
               const isSaving = savingId === m.id;
+              const isDeleting = deletingId === m.id;
+              const isUpdatingVisibility = visibilityId === m.id;
+              const isPrivate = m.visibility === "private";
 
               return (
                 <li
@@ -138,18 +190,48 @@ export default function MagazinesPage() {
                           {m.name}
                         </span>
                         <span className="text-muted text-sm ml-2">/{m.slug}</span>
+                        {isPrivate && (
+                          <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            Private
+                          </span>
+                        )}
                         {m.description && (
                           <p className="text-muted text-sm mt-1">{m.description}</p>
                         )}
                       </Link>
-                      <button
-                        type="button"
-                        onClick={() => startEditing(m)}
-                        className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:border-accent/40 hover:text-accent transition-colors"
-                        aria-label={`Edit ${m.name} title`}
-                      >
-                        Edit
-                      </button>
+                      <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditing(m)}
+                          disabled={isDeleting || isUpdatingVisibility}
+                          className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:border-accent/40 hover:text-accent disabled:opacity-50 transition-colors"
+                          aria-label={`Edit ${m.name} title`}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleMagazineVisibility(m)}
+                          disabled={isDeleting || isUpdatingVisibility}
+                          className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:border-amber-400 hover:text-amber-700 disabled:opacity-50 transition-colors"
+                          aria-label={isPrivate ? `Make ${m.name} public` : `Make ${m.name} private`}
+                        >
+                          {isUpdatingVisibility
+                            ? "Saving..."
+                            : isPrivate
+                              ? "Make public"
+                              : "Private"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteMagazine(m)}
+                          disabled={isDeleting || isUpdatingVisibility}
+                          className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 transition-colors"
+                          aria-label={`Delete ${m.name}`}
+                        >
+                          {isDeleting ? "Deleting..." : "Delete"}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </li>
